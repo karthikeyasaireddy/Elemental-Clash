@@ -1,0 +1,1954 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Elemental Clash 3D</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap');
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background: #090d16;
+        }
+
+        #game-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        .glass {
+            background: rgba(15, 23, 42, 0.76);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+
+        .btn-glow {
+            transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+        }
+
+        .btn-glow:hover {
+            transform: translateY(-2px);
+            filter: brightness(1.06);
+        }
+
+        .btn-glow:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+    <!-- Fullscreen Three.js Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Active Match HUD -->
+    <div id="hud" class="hidden fixed inset-0 pointer-events-none z-20 flex flex-col justify-between p-3 sm:p-5">
+        <!-- Top Bar: Player 1, Timer & Player 2 -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 w-full max-w-5xl mx-auto items-start">
+            <!-- Player 1 Status -->
+            <div class="glass rounded-2xl p-3 text-white">
+                <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+                    <span id="p1-name">P1 • FIRE</span>
+                    <span id="p1-hp-text">200 / 200</span>
+                </div>
+                <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="p1-hp-bar" class="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-150" style="width: 100%"></div>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between text-[11px] text-sky-200 font-semibold">
+                    <span id="p1-weapon-label">Melee: None</span>
+                    <span id="p1-cd-label">Power: Ready</span>
+                    <span id="p1-heal-label">Kits: 0</span>
+                </div>
+            </div>
+
+            <!-- Timer & Zone Info -->
+            <div class="glass rounded-2xl p-3 text-white text-center">
+                <div id="round-timer" class="text-2xl sm:text-3xl font-black tracking-tight text-amber-300">120</div>
+                <div class="mt-0.5 flex items-center justify-center gap-3 text-[11px] text-slate-300 font-semibold">
+                    <span id="kits-left-label">0 Kits in Houses</span>
+                    <span>•</span>
+                    <span id="arena-scale-label">Zone: 100 km</span>
+                </div>
+            </div>
+
+            <!-- Player 2 / AI Status -->
+            <div class="glass rounded-2xl p-3 text-white">
+                <div class="flex items-center justify-between text-xs font-bold mb-1.5">
+                    <span id="p2-hp-text">200 / 200</span>
+                    <span id="p2-name">AI • WATER</span>
+                </div>
+                <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+                    <div id="p2-hp-bar" class="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-150 ml-auto" style="width: 100%"></div>
+                </div>
+                <div class="mt-1.5 flex items-center justify-between text-[11px] text-sky-200 font-semibold">
+                    <span id="p2-dist-label">Dist: --m</span>
+                    <span id="p2-spot-label" class="text-amber-300"></span>
+                    <span id="p2-heal-label">Kits: 0</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Whole-Arena Live Map & Center Status / Heal Progress -->
+        <div class="flex items-end justify-between gap-3 w-full max-w-5xl mx-auto">
+            <div class="glass rounded-2xl p-2 text-white pointer-events-auto shrink-0">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-sky-300 mb-1 flex items-center justify-between gap-2">
+                    <span>Arena Map (100km)</span>
+                    <span id="map-speed-badge" class="text-emerald-300">On Foot</span>
+                </div>
+                <canvas id="arena-map-canvas" width="136" height="136" class="rounded-xl bg-slate-900/90 border border-white/15 block"></canvas>
+            </div>
+
+            <div class="flex flex-col items-center gap-2 flex-1">
+                <div id="status-banner" class="hidden glass rounded-full px-5 py-2 text-sm font-bold text-white shadow-lg"></div>
+                <div id="heal-progress-wrap" class="hidden glass rounded-2xl px-4 py-2.5 w-64 text-center text-white">
+                    <div id="heal-progress-text" class="text-xs font-bold text-emerald-300 mb-1">Healing... 0.0s / 10.0s</div>
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="heal-progress-bar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-300" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Clickable Key Popup Trigger -->
+            <div class="pointer-events-auto relative shrink-0">
+                <div id="key-action-popup" class="hidden glass rounded-2xl px-4 py-2.5 mb-2 text-xs font-bold text-amber-200 shadow-xl max-w-xs text-right"></div>
+                <button id="key-pop-btn" type="button" class="glass btn-glow rounded-2xl px-4 py-2.5 text-xs font-extrabold text-white border border-sky-400/40">
+                    Keys
+                </button>
+                <div id="key-list-panel" class="hidden glass rounded-2xl p-3 mt-2 text-white w-64 shadow-2xl">
+                    <div class="text-[11px] font-extrabold uppercase tracking-wider text-sky-300 mb-2">Tap a Key to Inspect</div>
+                    <div class="grid grid-cols-2 gap-1.5 text-xs font-bold" id="key-inspector-buttons"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Start & Mode Selection Overlay -->
+    <div id="menu-overlay" class="fixed inset-0 z-30 flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm">
+        <div class="glass rounded-3xl p-6 sm:p-8 max-w-2xl w-full text-white shadow-2xl">
+            <div class="text-center">
+                <span class="inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-sky-500/20 text-sky-300 border border-sky-400/30 mb-3">
+                    100 km Open Arena • Elemental Combat
+                </span>
+                <h1 class="text-3xl sm:text-5xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-rose-400 to-sky-400 bg-clip-text text-transparent">
+                    ELEMENTAL CLASH 3D
+                </h1>
+                <p class="mt-2 text-sm text-slate-300 max-w-lg mx-auto">
+                    Explore houses for medkits, drive cars with 50 / 70 / 100 speed limits, collect melee weapons, and unleash elemental powers.
+                </p>
+            </div>
+
+            <!-- Mode Selector (Hidden once a mode is chosen) -->
+            <div id="mode-buttons-wrap" class="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button id="btn-play-ai" type="button" class="btn-glow rounded-2xl py-4 px-5 bg-gradient-to-r from-sky-500 to-indigo-600 font-extrabold text-base shadow-lg shadow-sky-500/25">
+                    Play vs AI
+                </button>
+                <button id="btn-play-pvp" type="button" class="btn-glow rounded-2xl py-4 px-5 bg-gradient-to-r from-amber-500 to-rose-600 font-extrabold text-base shadow-lg shadow-rose-500/25">
+                    Play with Friend (Local)
+                </button>
+            </div>
+
+            <!-- 3 Element Choices (Shown only after choosing a mode) -->
+            <div id="element-choice-section" class="hidden mt-6">
+                <div class="flex items-center justify-between mb-3">
+                    <h2 id="element-choice-title" class="text-sm sm:text-base font-extrabold text-amber-200">
+                        Choose 1 of 3 Elements to Enter the Practice Menu
+                    </h2>
+                    <button id="btn-reroll-elements" type="button" class="text-xs font-bold text-sky-300 hover:text-sky-200 underline">
+                        New 3 Options
+                    </button>
+                </div>
+                <div id="element-options-grid" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+                <p id="element-guard-msg" class="hidden mt-3 text-xs font-bold text-rose-300 text-center">
+                    Please pick one of the 3 element options first—you cannot enter the arena without selecting an element!
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Practice / Key Holder Menu Overlay -->
+    <div id="practice-overlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md">
+        <div class="glass rounded-3xl p-6 sm:p-8 max-w-xl w-full text-white shadow-2xl">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-emerald-300">Practice & Key Holder Menu</div>
+            <h2 class="text-2xl sm:text-3xl font-black mt-1">What Each Action Does</h2>
+            <p class="text-sm text-slate-300 mt-1">
+                Selected Element: <span id="practice-element-badge" class="font-extrabold text-amber-300">FIRE</span>
+            </p>
+
+            <div class="mt-4 space-y-2.5 text-xs sm:text-sm max-h-72 overflow-y-auto pr-1">
+                <div class="rounded-2xl bg-slate-900/70 p-3 border border-white/10">
+                    <span class="font-black text-sky-300">W / A / S / D & Mouse:</span> Move around the 100 km arena, enter/exit houses for medkits, and aim.
+                </div>
+                <div class="rounded-2xl bg-slate-900/70 p-3 border border-white/10">
+                    <span class="font-black text-amber-300">F (or Left Click):</span> Cast your Elemental Power blast (spots the enemy when they cast on you).
+                </div>
+                <div class="rounded-2xl bg-slate-900/70 p-3 border border-white/10">
+                    <span class="font-black text-rose-300">V / B:</span> Strike with your collected Melee weapon (99–101 high impact damage).
+                </div>
+                <div class="rounded-2xl bg-slate-900/70 p-3 border border-white/10">
+                    <span class="font-black text-emerald-300">C:</span> Get into or out of nearby cars (speed limits: 50, 70, or 100) as many times as you want.
+                </div>
+                <div class="rounded-2xl bg-slate-900/70 p-3 border border-white/10">
+                    <span class="font-black text-teal-300">Z + Hold Action / Click (10s):</span> Use a medkit collected from a house to restore health.
+                </div>
+                <div id="p2-practice-note" class="hidden rounded-2xl bg-indigo-950/70 p-3 border border-indigo-400/25">
+                    <span class="font-black text-indigo-300">Player 2 (Local):</span> Arrow keys to move/drive, <span class="font-bold">J</span> for Power, <span class="font-bold">K</span> for Melee, <span class="font-bold">L</span> to Enter/Exit Car, <span class="font-bold">Z</span> to heal.
+                </div>
+            </div>
+
+            <button id="btn-practice-okay" type="button" class="btn-glow mt-6 w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 font-black text-base shadow-lg">
+                Okay — Start Fight!
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over & Next 3 Elements Overlay -->
+    <div id="gameover-overlay" class="hidden fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass rounded-3xl p-6 sm:p-8 max-w-xl w-full text-white shadow-2xl text-center">
+            <div id="gameover-badge" class="inline-block px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-400/20 text-amber-300 border border-amber-300/30">
+                Match Complete
+            </div>
+            <h2 id="gameover-title" class="text-3xl sm:text-4xl font-black mt-2">VICTORY!</h2>
+            <p id="gameover-subtitle" class="text-sm text-slate-300 mt-1">Pick 1 of 3 new non-repeating elements for the next match.</p>
+
+            <div id="postmatch-elements-grid" class="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left"></div>
+
+            <div class="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+                <button id="btn-play-again" type="button" class="btn-glow px-6 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-indigo-600 font-extrabold text-sm">
+                    Rematch Same Element
+                </button>
+                <button id="btn-main-menu" type="button" class="btn-glow px-6 py-3 rounded-2xl bg-slate-800 border border-white/15 font-extrabold text-sm">
+                    Change Mode
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Custom Non-Alert Toast -->
+    <div id="toast-box" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 glass rounded-full px-5 py-2.5 text-xs sm:text-sm font-bold text-amber-200 shadow-2xl pointer-events-none"></div>
+
+    <script>
+        // =========================================================================
+        // 1. ELEMENTS, MELEE WEAPONS & SHARED STATE
+        // =========================================================================
+        const ELEMENTS = {
+            fire:      { name: 'Fire',      color: 0xf97316, accent: 0xfacc15, speed: 34, damage: 28, cooldown: 1.15, desc: 'Blazing fireball with 28 impact damage.' },
+            water:     { name: 'Water',     color: 0x0ea5e9, accent: 0x7dd3fc, speed: 30, damage: 25, cooldown: 1.15, desc: 'High-pressure hydro surge dealing 25 damage.' },
+            earth:     { name: 'Earth',     color: 0xa16207, accent: 0xfde047, speed: 27, damage: 30, cooldown: 1.35, desc: 'Crushing seismic boulder dealing 30 damage.' },
+            air:       { name: 'Air',       color: 0xe2e8f0, accent: 0xbae6fd, speed: 40, damage: 24, cooldown: 1.0,  desc: 'Razor wind cutter at high velocity (24 DMG).' },
+            lightning: { name: 'Lightning', color: 0xfacc15, accent: 0xfef08a, speed: 44, damage: 30, cooldown: 1.1,  desc: 'Instantaneous voltage strike dealing 30 damage.' },
+            ice:       { name: 'Ice',       color: 0x38bdf8, accent: 0xe0f2fe, speed: 31, damage: 26, cooldown: 1.2,  desc: 'Glacial lance hitting for 26 damage.' },
+            shadow:    { name: 'Shadow',    color: 0x6d28d9, accent: 0xc4b5fd, speed: 35, damage: 28, cooldown: 1.2,  desc: 'Void shard dealing 28 damage.' },
+            nature:    { name: 'Nature',    color: 0x16a34a, accent: 0x86efac, speed: 29, damage: 22, cooldown: 1.15, desc: 'Thorn barrage dealing 22 damage.' },
+            lava:      { name: 'Lava',      color: 0xea580c, accent: 0xef4444, speed: 28, damage: 30, cooldown: 1.3,  desc: 'Molten magma bomb dealing 30 damage.' },
+            plasma:    { name: 'Plasma',    color: 0xec4899, accent: 0xf472b6, speed: 38, damage: 29, cooldown: 1.15, desc: 'Superheated arc orb dealing 29 damage.' },
+            crystal:   { name: 'Crystal',   color: 0x06b6d4, accent: 0x67e8f9, speed: 33, damage: 26, cooldown: 1.15, desc: 'Prism shard dealing 26 damage.' },
+            storm:     { name: 'Storm',     color: 0x4f46e5, accent: 0x93c5fd, speed: 36, damage: 28, cooldown: 1.2,  desc: 'Tempest bolt dealing 28 damage.' },
+            cosmic:    { name: 'Cosmic',    color: 0x8b5cf6, accent: 0xfde68a, speed: 37, damage: 30, cooldown: 1.2,  desc: 'Starfall burst dealing 30 damage.' },
+            magma:     { name: 'Magma',     color: 0xdc2626, accent: 0xfbbf24, speed: 28, damage: 30, cooldown: 1.3,  desc: 'Deep mantle blast dealing 30 damage.' },
+            frostbite: { name: 'Frostbite', color: 0x0284c7, accent: 0xbae6fd, speed: 32, damage: 25, cooldown: 1.15, desc: 'Biting rime spike dealing 25 damage.' },
+            venom:     { name: 'Venom',     color: 0x65a30d, accent: 0xbef264, speed: 33, damage: 24, cooldown: 1.15, desc: 'Toxic fang bolt dealing 24 damage.' }
+        };
+
+        const ELEMENT_KEYS = Object.keys(ELEMENTS);
+
+        const MELEE_WEAPONS = [
+            { id: 'knife',   name: 'Combat Knife', damage: 99,  range: 3.4, color: 0x94a3b8 },
+            { id: 'parang',  name: 'Parang Blade', damage: 101, range: 4.0, color: 0xd1d5db },
+            { id: 'scythe',  name: 'Reaper Scythe',damage: 101, range: 4.8, color: 0xe5e7eb },
+            { id: 'bat',     name: 'Baseball Bat', damage: 99,  range: 4.1, color: 0xd97706 }
+        ];
+
+        const ARENA_RADIUS = 100000; // 100 km (100,000 meters)
+        const HEAL_HOLD_REQUIRED = 10.0;
+
+        let gameMode = null; // 'ai' | 'pvp'
+        let selectedElement = null;
+        let currentOfferedThree = [];
+        let unusedElementPool = [...ELEMENT_KEYS];
+
+        const gameState = {
+            active: false,
+            timer: 120,
+            finished: false
+        };
+
+        function showToast(msg, duration = 2200) {
+            const box = document.getElementById('toast-box');
+            if (!box) return;
+            box.textContent = msg;
+            box.classList.remove('hidden');
+            clearTimeout(showToast._t);
+            showToast._t = setTimeout(() => box.classList.add('hidden'), duration);
+        }
+
+        function showBanner(msg, duration = 1800) {
+            const banner = document.getElementById('status-banner');
+            if (!banner) return;
+            banner.textContent = msg;
+            banner.classList.remove('hidden');
+            clearTimeout(showBanner._t);
+            showBanner._t = setTimeout(() => banner.classList.add('hidden'), duration);
+        }
+
+        function rollThreeElements(fromPool = ELEMENT_KEYS) {
+            const copy = [...fromPool];
+            for (let i = copy.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [copy[i], copy[j]] = [copy[j], copy[i]];
+            }
+            return copy.slice(0, 3);
+        }
+
+        function drawNonRepeatingThreeElements() {
+            if (unusedElementPool.length < 3) {
+                unusedElementPool = [...ELEMENT_KEYS];
+                showToast('All elements experienced—restarting element rotation!');
+            }
+            const picked = [];
+            while (picked.length < 3 && unusedElementPool.length > 0) {
+                const idx = Math.floor(Math.random() * unusedElementPool.length);
+                picked.push(unusedElementPool.splice(idx, 1)[0]);
+            }
+            return picked;
+        }
+
+        // =========================================================================
+        // 2. THREE.JS SCENE, GROUND & LIGHTING
+        // =========================================================================
+        const canvas = document.getElementById('game-canvas');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0b1324);
+        scene.fog = new THREE.FogExp2(0x0b1324, 0.000015);
+
+        const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.2, 250000);
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x1e293b, 0.85);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
+        dirLight.position.set(140, 260, 110);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.width = 2048;
+        dirLight.shadow.mapSize.height = 2048;
+        scene.add(dirLight);
+        scene.add(dirLight.target);
+
+        const groundMesh = new THREE.Mesh(
+            new THREE.CircleGeometry(ARENA_RADIUS, 96),
+            new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.92 })
+        );
+        groundMesh.rotation.x = -Math.PI / 2;
+        groundMesh.receiveShadow = true;
+        scene.add(groundMesh);
+
+        // =========================================================================
+        // 3. ROADS, REALISTIC HOUSES, MANSIONS, MALLS, THEATERS, CARS & PICKUPS
+        // =========================================================================
+        const houses = [];
+        const landmarks = [];
+        const cars = [];
+        const healKits = [];
+        const meleePickups = [];
+        const bushes = [];
+        let roadCounter = 0;
+
+        function buildRoadSegment(x, z, width, length, rotY = 0) {
+            roadCounter += 1;
+            const layerOffset = (roadCounter % 7) * 0.012;
+            const roadGroup = new THREE.Group();
+            roadGroup.position.set(x, 0.03 + layerOffset, z);
+            roadGroup.rotation.y = rotY;
+
+            const asphalt = new THREE.Mesh(
+                new THREE.BoxGeometry(width, 0.015, length),
+                new THREE.MeshStandardMaterial({
+                    color: 0x334155,
+                    roughness: 0.9,
+                    polygonOffset: true,
+                    polygonOffsetFactor: -1,
+                    polygonOffsetUnits: -1
+                })
+            );
+            asphalt.receiveShadow = true;
+            roadGroup.add(asphalt);
+
+            const edgeMat = new THREE.MeshStandardMaterial({
+                color: 0xe2e8f0,
+                roughness: 0.8,
+                polygonOffset: true,
+                polygonOffsetFactor: -2,
+                polygonOffsetUnits: -2
+            });
+            const edgeL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.01, length), edgeMat);
+            edgeL.position.set(-width * 0.46, 0.012, 0);
+            const edgeR = edgeL.clone();
+            edgeR.position.x = width * 0.46;
+            roadGroup.add(edgeL, edgeR);
+
+            const stripeMat = new THREE.MeshBasicMaterial({
+                color: 0xfbbf24,
+                polygonOffset: true,
+                polygonOffsetFactor: -3,
+                polygonOffsetUnits: -3
+            });
+            const stripeCount = Math.min(28, Math.max(2, Math.floor(length / 26)));
+            const spacing = length / stripeCount;
+            for (let i = -stripeCount / 2; i < stripeCount / 2; i++) {
+                const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.01, spacing * 0.42), stripeMat);
+                stripe.position.set(0, 0.014, (i + 0.5) * spacing);
+                roadGroup.add(stripe);
+            }
+            scene.add(roadGroup);
+        }
+
+        function buildRoadBetween(ax, az, bx, bz, width = 6.2) {
+            const dx = bx - ax;
+            const dz = bz - az;
+            const len = Math.hypot(dx, dz);
+            if (len < 1) return;
+            const mx = (ax + bx) * 0.5;
+            const mz = (az + bz) * 0.5;
+            const rotY = Math.atan2(dx, dz);
+            buildRoadSegment(mx, mz, width, len, rotY);
+        }
+
+        function buildRealisticHouse(x, z, rotY = 0, wallColor = 0xf1f5f9, roofColor = 0x7f1d1d, hasHealKit = false) {
+            const w = 11;
+            const d = 10;
+            const hWall = 4.2;
+            const wallT = 0.55;
+
+            const group = new THREE.Group();
+            group.position.set(x, 0, z);
+            group.rotation.y = rotY;
+
+            const floor = new THREE.Mesh(
+                new THREE.BoxGeometry(w, 0.2, d),
+                new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.85 })
+            );
+            floor.position.y = 0.1;
+            floor.receiveShadow = true;
+            group.add(floor);
+
+            const wallMat = new THREE.MeshStandardMaterial({ color: wallColor, roughness: 0.78 });
+            const backWall = new THREE.Mesh(new THREE.BoxGeometry(w, hWall, wallT), wallMat);
+            backWall.position.set(0, hWall * 0.5, -d * 0.5 + wallT * 0.5);
+            backWall.castShadow = true;
+            backWall.receiveShadow = true;
+
+            const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, hWall, d), wallMat);
+            leftWall.position.set(-w * 0.5 + wallT * 0.5, hWall * 0.5, 0);
+            leftWall.castShadow = true;
+            leftWall.receiveShadow = true;
+
+            const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallT, hWall, d), wallMat);
+            rightWall.position.set(w * 0.5 - wallT * 0.5, hWall * 0.5, 0);
+            rightWall.castShadow = true;
+            rightWall.receiveShadow = true;
+
+            const doorW = 2.8;
+            const frontLeftW = (w - doorW) * 0.5;
+            const frontLeft = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, hWall, wallT), wallMat);
+            frontLeft.position.set(-w * 0.5 + frontLeftW * 0.5, hWall * 0.5, d * 0.5 - wallT * 0.5);
+            frontLeft.castShadow = true;
+
+            const frontRight = new THREE.Mesh(new THREE.BoxGeometry(frontLeftW, hWall, wallT), wallMat);
+            frontRight.position.set(w * 0.5 - frontLeftW * 0.5, hWall * 0.5, d * 0.5 - wallT * 0.5);
+            frontRight.castShadow = true;
+
+            const lintel = new THREE.Mesh(new THREE.BoxGeometry(doorW, 0.85, wallT), wallMat);
+            lintel.position.set(0, hWall - 0.42, d * 0.5 - wallT * 0.5);
+            lintel.castShadow = true;
+
+            const windowMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, roughness: 0.2, metalness: 0.6 });
+            const winL = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 0.14), windowMat);
+            winL.position.set(-w * 0.28, 2.2, d * 0.5);
+            const winR = winL.clone();
+            winR.position.x = w * 0.28;
+
+            group.add(backWall, leftWall, rightWall, frontLeft, frontRight, lintel, winL, winR);
+
+            const roofGeo = new THREE.ConeGeometry(Math.max(w, d) * 0.78, 3.1, 4);
+            const roof = new THREE.Mesh(
+                roofGeo,
+                new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.72 })
+            );
+            roof.position.set(0, hWall + 1.55, 0);
+            roof.rotation.y = Math.PI / 4;
+            roof.castShadow = true;
+            group.add(roof);
+
+            const chimney = new THREE.Mesh(
+                new THREE.BoxGeometry(1.1, 2.4, 1.1),
+                new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.85 })
+            );
+            chimney.position.set(w * 0.25, hWall + 2.2, -d * 0.18);
+            chimney.castShadow = true;
+            group.add(chimney);
+
+            const postMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.8 });
+            [-1.6, 1.6].forEach(px => {
+                const post = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, hWall, 10), postMat);
+                post.position.set(px, hWall * 0.5, d * 0.5 + 1.3);
+                post.castShadow = true;
+                group.add(post);
+            });
+
+            scene.add(group);
+            houses.push({ x, z, w, d, rotY, wallT, group });
+
+            if (hasHealKit) {
+                const kitGroup = new THREE.Group();
+                kitGroup.position.set(x, 0.65, z);
+                const boxMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.1, 0.7, 0.8),
+                    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+                );
+                const crossH = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.55, 0.16, 0.84),
+                    new THREE.MeshBasicMaterial({ color: 0x10b981 })
+                );
+                const crossV = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.16, 0.55, 0.84),
+                    new THREE.MeshBasicMaterial({ color: 0x10b981 })
+                );
+                kitGroup.add(boxMesh, crossH, crossV);
+                scene.add(kitGroup);
+                healKits.push({ x, z, picked: false, mesh: kitGroup });
+            }
+        }
+
+        function buildRealisticMansion(x, z, rotY = 0, hasHealKit = false) {
+            const w = 22;
+            const d = 18;
+            const hWall = 6.2;
+            const group = new THREE.Group();
+            group.position.set(x, 0, z);
+            group.rotation.y = rotY;
+
+            const stoneBase = new THREE.Mesh(
+                new THREE.BoxGeometry(w + 1.6, 0.4, d + 1.6),
+                new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.75 })
+            );
+            stoneBase.position.y = 0.2;
+            stoneBase.receiveShadow = true;
+            group.add(stoneBase);
+
+            const manorMat = new THREE.MeshStandardMaterial({ color: 0xfef9c3, roughness: 0.72 });
+            const mainBody = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, hWall, d * 0.78), manorMat);
+            mainBody.position.set(0, hWall * 0.5 + 0.2, -1.2);
+            mainBody.castShadow = true;
+            mainBody.receiveShadow = true;
+
+            const leftWing = new THREE.Mesh(new THREE.BoxGeometry(w * 0.24, hWall * 0.82, d * 0.65), manorMat);
+            leftWing.position.set(-w * 0.36, hWall * 0.41 + 0.2, 0.4);
+            leftWing.castShadow = true;
+
+            const rightWing = leftWing.clone();
+            rightWing.position.x = w * 0.36;
+
+            const roofMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.25 });
+            const mainRoof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.62, 4.2, 4), roofMat);
+            mainRoof.position.set(0, hWall + 2.2, -1.2);
+            mainRoof.rotation.y = Math.PI / 4;
+            mainRoof.castShadow = true;
+
+            const towerGeo = new THREE.CylinderGeometry(1.9, 2.1, hWall + 2.4, 14);
+            const towerCapGeo = new THREE.ConeGeometry(2.3, 3.0, 14);
+            [-w * 0.38, w * 0.38].forEach(tx => {
+                const tower = new THREE.Mesh(towerGeo, manorMat);
+                tower.position.set(tx, (hWall + 2.4) * 0.5, d * 0.26);
+                tower.castShadow = true;
+                const cap = new THREE.Mesh(towerCapGeo, roofMat);
+                cap.position.set(tx, hWall + 3.8, d * 0.26);
+                cap.castShadow = true;
+                group.add(tower, cap);
+            });
+
+            const colMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+            [-2.2, 2.2].forEach(cx => {
+                const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.26, hWall * 0.85, 12), colMat);
+                col.position.set(cx, hWall * 0.425 + 0.2, d * 0.36);
+                col.castShadow = true;
+                group.add(col);
+            });
+
+            group.add(mainBody, leftWing, rightWing, mainRoof);
+            scene.add(group);
+            houses.push({ x, z, w, d, rotY, wallT: 0.7, group });
+
+            if (hasHealKit) {
+                const kitGroup = new THREE.Group();
+                kitGroup.position.set(x, 0.7, z + d * 0.32);
+                const boxMesh = new THREE.Mesh(
+                    new THREE.BoxGeometry(1.15, 0.75, 0.85),
+                    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
+                );
+                const crossH = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.58, 0.16, 0.88),
+                    new THREE.MeshBasicMaterial({ color: 0x10b981 })
+                );
+                const crossV = new THREE.Mesh(
+                    new THREE.BoxGeometry(0.16, 0.58, 0.88),
+                    new THREE.MeshBasicMaterial({ color: 0x10b981 })
+                );
+                kitGroup.add(boxMesh, crossH, crossV);
+                scene.add(kitGroup);
+                healKits.push({ x, z: z + d * 0.32, picked: false, mesh: kitGroup });
+            }
+        }
+
+        function buildParkingLot(x, z, rotY = 0, w = 28, d = 22) {
+            const g = new THREE.Group();
+            g.position.set(x, 0.02, z);
+            g.rotation.y = rotY;
+
+            const lot = new THREE.Mesh(
+                new THREE.BoxGeometry(w, 0.04, d),
+                new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 })
+            );
+            lot.receiveShadow = true;
+            g.add(lot);
+
+            const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+            for (let i = -3; i <= 3; i++) {
+                const bay = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, d * 0.32), lineMat);
+                bay.position.set(i * 3.4, 0.03, -d * 0.24);
+                const bay2 = bay.clone();
+                bay2.position.z = d * 0.24;
+                g.add(bay, bay2);
+            }
+            scene.add(g);
+            landmarks.push({ x, z, label: 'Parking Lot', color: '#94a3b8' });
+        }
+
+        function buildShoppingMall(x, z, rotY = 0) {
+            const w = 34;
+            const d = 24;
+            const h = 9.5;
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+
+            const plaza = new THREE.Mesh(
+                new THREE.BoxGeometry(w + 6, 0.15, d + 6),
+                new THREE.MeshStandardMaterial({ color: 0xd6d3d1, roughness: 0.85 })
+            );
+            plaza.position.y = 0.075;
+            plaza.receiveShadow = true;
+
+            const facade = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.55, metalness: 0.2 })
+            );
+            facade.position.y = h * 0.5 + 0.15;
+            facade.castShadow = true;
+            facade.receiveShadow = true;
+
+            const glassBand = new THREE.Mesh(
+                new THREE.BoxGeometry(w * 0.88, 3.2, 0.3),
+                new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.8 })
+            );
+            glassBand.position.set(0, 3.2, d * 0.5 + 0.05);
+
+            const signBanner = new THREE.Mesh(
+                new THREE.BoxGeometry(w * 0.65, 1.4, 0.5),
+                new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 })
+            );
+            signBanner.position.set(0, h - 1.2, d * 0.5 + 0.15);
+
+            g.add(plaza, facade, glassBand, signBanner);
+            scene.add(g);
+            landmarks.push({ x, z, label: 'Shopping Mall', color: '#38bdf8' });
+        }
+
+        function buildTheater(x, z, rotY = 0) {
+            const w = 26;
+            const d = 28;
+            const h = 11.0;
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            g.rotation.y = rotY;
+
+            const base = new THREE.Mesh(
+                new THREE.BoxGeometry(w, h, d),
+                new THREE.MeshStandardMaterial({ color: 0x312e81, roughness: 0.72 })
+            );
+            base.position.y = h * 0.5;
+            base.castShadow = true;
+            base.receiveShadow = true;
+
+            const marquee = new THREE.Mesh(
+                new THREE.BoxGeometry(w * 0.72, 2.1, 2.2),
+                new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.45 })
+            );
+            marquee.position.set(0, 4.4, d * 0.5 + 0.8);
+            marquee.castShadow = true;
+
+            const lampStrip = new THREE.Mesh(
+                new THREE.BoxGeometry(w * 0.68, 0.25, 2.35),
+                new THREE.MeshBasicMaterial({ color: 0xfef08a })
+            );
+            lampStrip.position.set(0, 5.4, d * 0.5 + 0.8);
+
+            g.add(base, marquee, lampStrip);
+            scene.add(g);
+            landmarks.push({ x, z, label: 'Theater', color: '#f472b6' });
+        }
+
+        function buildCar(x, z, rotY = 0, bodyColor = 0x2563eb, speedLimit = 70) {
+            const w = 2.15;
+            const d = 4.5;
+            const carGroup = new THREE.Group();
+            carGroup.position.set(x, 0, z);
+            carGroup.rotation.y = rotY;
+
+            const bodyMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.35, metalness: 0.45 });
+            const cabinMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.7 });
+            const bumperMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65, metalness: 0.3 });
+            const tireMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
+            const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.85 });
+
+            const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, 0.68, d), bodyMat);
+            chassis.position.y = 0.66;
+            chassis.castShadow = true;
+            chassis.receiveShadow = true;
+
+            const cabin = new THREE.Mesh(new THREE.BoxGeometry(w * 0.84, 0.62, d * 0.52), cabinMat);
+            cabin.position.set(0, 1.26, -0.18);
+            cabin.castShadow = true;
+
+            const hood = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.14, d * 0.28), bodyMat);
+            hood.position.set(0, 1.02, d * 0.3);
+
+            const trunk = new THREE.Mesh(new THREE.BoxGeometry(w * 0.92, 0.14, d * 0.22), bodyMat);
+            trunk.position.set(0, 1.02, -d * 0.34);
+
+            const frontBumper = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.26, 0.28), bumperMat);
+            frontBumper.position.set(0, 0.48, d * 0.5 + 0.08);
+
+            const rearBumper = new THREE.Mesh(new THREE.BoxGeometry(w * 1.02, 0.26, 0.28), bumperMat);
+            rearBumper.position.set(0, 0.48, -d * 0.5 - 0.08);
+
+            const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+            const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+            [-w * 0.34, w * 0.34].forEach(lx => {
+                const hl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), headMat);
+                hl.position.set(lx, 0.72, d * 0.5 + 0.02);
+                const tl = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.18, 0.08), tailMat);
+                tl.position.set(lx, 0.72, -d * 0.5 - 0.02);
+                carGroup.add(hl, tl);
+            });
+
+            carGroup.add(chassis, cabin, hood, trunk, frontBumper, rearBumper);
+
+            const wheels = [];
+            [[-w * 0.5, 1.32], [w * 0.5, 1.32], [-w * 0.5, -1.32], [w * 0.5, -1.32]].forEach(([wx, wz]) => {
+                const wheelPivot = new THREE.Group();
+                wheelPivot.position.set(wx, 0.44, wz);
+
+                const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.34, 18), tireMat);
+                wheel.rotation.z = Math.PI / 2;
+                wheel.castShadow = true;
+
+                const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.36, 12), rimMat);
+                rim.rotation.z = Math.PI / 2;
+
+                const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.08), bumperMat);
+
+                wheelPivot.add(wheel, rim, spoke);
+                carGroup.add(wheelPivot);
+                wheels.push(wheelPivot);
+            });
+
+            const beacon = new THREE.Mesh(
+                new THREE.SphereGeometry(0.16, 10, 10),
+                new THREE.MeshBasicMaterial({
+                    color: speedLimit >= 100 ? 0xf97316 : (speedLimit >= 70 ? 0x38bdf8 : 0x22c55e)
+                })
+            );
+            beacon.position.set(0, 1.72, -0.08);
+            carGroup.add(beacon);
+
+            scene.add(carGroup);
+            cars.push({
+                x, z, w, d, rot: rotY,
+                speedLimit,
+                speed: 0,
+                group: carGroup,
+                wheels,
+                beacon,
+                driver: null
+            });
+        }
+
+        function buildBush(x, z, scale = 1) {
+            const g = new THREE.Group();
+            g.position.set(x, 0, z);
+            g.scale.setScalar(scale);
+            const matA = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.88 });
+            const matB = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.9 });
+
+            const b1 = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1, 1), matA);
+            b1.position.set(0, 0.8, 0);
+            b1.castShadow = true;
+
+            const b2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 1), matB);
+            b2.position.set(0.75, 0.65, 0.3);
+            b2.castShadow = true;
+
+            const b3 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.75, 1), matA);
+            b3.position.set(-0.7, 0.6, -0.25);
+            b3.castShadow = true;
+
+            g.add(b1, b2, b3);
+            scene.add(g);
+            bushes.push({ x, z, radius: 1.45 * scale });
+        }
+
+        function spawnMeleePickups() {
+            MELEE_WEAPONS.forEach((weapon, idx) => {
+                const ang = (idx / MELEE_WEAPONS.length) * Math.PI * 2 + 0.35;
+                const dist = 34 + idx * 14;
+                const mx = Math.cos(ang) * dist;
+                const mz = Math.sin(ang) * dist;
+
+                const mesh = new THREE.Mesh(
+                    new THREE.OctahedronGeometry(0.55, 0),
+                    new THREE.MeshStandardMaterial({
+                        color: weapon.color,
+                        emissive: weapon.color,
+                        emissiveIntensity: 0.35,
+                        roughness: 0.25,
+                        metalness: 0.85
+                    })
+                );
+                mesh.position.set(mx, 1.0, mz);
+                scene.add(mesh);
+
+                meleePickups.push({
+                    x: mx,
+                    z: mz,
+                    weaponIndex: idx,
+                    picked: false,
+                    mesh
+                });
+            });
+        }
+
+        const carColors = [0x2563eb, 0xdc2626, 0x059669, 0xd97706, 0x7c3aed, 0x475569];
+        const carSpeedLimits = [50, 70, 100];
+        const wallPalette = [0xf8fafc, 0xfef3c7, 0xe0f2fe, 0xfce7f3, 0xecfdf5];
+        const roofPalette = [0x7f1d1d, 0x1e3a8a, 0x365314, 0x78350f, 0x312e81];
+
+        const worldHouseCoords = [
+            [-42, -28], [44, 30], [-140, 85], [148, -92],
+            [-420, 260], [435, -275], [-1250, -840], [1280, 890],
+            [-4200, 2900], [4400, -3100], [-14500, -10200], [15200, 10800],
+            [-36000, 24000], [37500, -25000], [-72000, -46000], [74000, 48000]
+        ];
+
+        const mansionCoords = [
+            [-95, -68], [105, 74], [-310, -195], [325, 210],
+            [-920, 640], [960, -670], [-2800, -1900], [2950, 2100],
+            [-9800, 6400], [10200, -6900], [-28000, -19000], [29500, 21000]
+        ];
+
+        const mallCoords = [
+            [-190, -120], [210, 140], [-2200, 1500], [2400, -1600],
+            [-19000, 13000], [21000, -14000]
+        ];
+
+        const theaterCoords = [
+            [135, -135], [-145, 145], [1750, -1750], [-1850, 1850],
+            [16500, -16500], [-17500, 17500]
+        ];
+
+        worldHouseCoords.forEach(([hx, hz], idx) => {
+            const hRot = ((idx * 1.13) % (Math.PI * 2));
+            const hasKit = idx % 2 === 0;
+            buildRealisticHouse(
+                hx,
+                hz,
+                hRot,
+                wallPalette[idx % wallPalette.length],
+                roofPalette[idx % roofPalette.length],
+                hasKit
+            );
+
+            const c1x = hx + Math.cos(hRot + 0.7) * 16;
+            const c1z = hz + Math.sin(hRot + 0.7) * 16;
+            const c2x = hx + Math.cos(hRot + 2.3) * 24;
+            const c2z = hz + Math.sin(hRot + 2.3) * 24;
+
+            buildCar(
+                c1x,
+                c1z,
+                hRot + 0.4,
+                carColors[idx % carColors.length],
+                carSpeedLimits[idx % carSpeedLimits.length]
+            );
+            buildCar(
+                c2x,
+                c2z,
+                hRot - 0.8,
+                carColors[(idx + 2) % carColors.length],
+                carSpeedLimits[(idx + 1) % carSpeedLimits.length]
+            );
+
+            const outAng = Math.atan2(hz, hx);
+            const borderX = Math.cos(outAng) * (ARENA_RADIUS - 1400);
+            const borderZ = Math.sin(outAng) * (ARENA_RADIUS - 1400);
+            buildRoadBetween(hx, hz, borderX, borderZ, 6.2);
+
+            for (let b = 0; b < 3; b++) {
+                const bAng = hRot + b * 1.9;
+                const bDist = 9 + b * 4.2;
+                buildBush(hx + Math.cos(bAng) * bDist, hz + Math.sin(bAng) * bDist, 0.9 + (b % 2) * 0.35);
+            }
+        });
+
+        mansionCoords.forEach(([mx, mz], idx) => {
+            const mRot = (idx * 0.85) % (Math.PI * 2);
+            buildRealisticMansion(mx, mz, mRot, idx % 2 === 1);
+            buildParkingLot(mx + 26, mz + 18, mRot, 26, 20);
+            buildCar(mx + 24, mz + 17, mRot + 0.2, carColors[idx % carColors.length], 100);
+            buildCar(mx + 30, mz + 20, mRot - 0.3, carColors[(idx + 3) % carColors.length], 70);
+        });
+
+        mallCoords.forEach(([sx, sz], idx) => {
+            const sRot = (idx * 1.2) % (Math.PI * 2);
+            buildShoppingMall(sx, sz, sRot);
+            buildParkingLot(sx - 28, sz + 22, sRot, 32, 24);
+            buildCar(sx - 26, sz + 21, sRot, carColors[idx % carColors.length], 70);
+            buildCar(sx - 32, sz + 24, sRot + 0.5, carColors[(idx + 1) % carColors.length], 50);
+        });
+
+        theaterCoords.forEach(([tx, tz], idx) => {
+            const tRot = (idx * 0.95) % (Math.PI * 2);
+            buildTheater(tx, tz, tRot);
+            buildParkingLot(tx + 24, tz - 22, tRot, 26, 20);
+            buildCar(tx + 22, tz - 21, tRot, carColors[(idx + 4) % carColors.length], 100);
+        });
+
+        spawnMeleePickups();
+
+        // =========================================================================
+        // 4. FIGHTERS, REALISTIC ANIMATIONS, PROJECTILES & ENEMY SPOT BEACON
+        // =========================================================================
+        let p1 = null;
+        let p2 = null;
+        let enemySpotTimer = 0;
+        let enemySpotBeacon = null;
+        const projectiles = [];
+        const particles = [];
+
+        function getEnemySpotBeacon() {
+            if (!enemySpotBeacon) {
+                const g = new THREE.Group();
+                const pillar = new THREE.Mesh(
+                    new THREE.CylinderGeometry(0.45, 0.45, 18, 16, 1, true),
+                    new THREE.MeshBasicMaterial({
+                        color: 0xef4444,
+                        transparent: true,
+                        opacity: 0.45,
+                        side: THREE.DoubleSide
+                    })
+                );
+                pillar.position.y = 9;
+                const ring = new THREE.Mesh(
+                    new THREE.RingGeometry(1.2, 1.75, 28),
+                    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
+                );
+                ring.rotation.x = -Math.PI / 2;
+                ring.position.y = 0.15;
+                g.add(pillar, ring);
+                scene.add(g);
+                enemySpotBeacon = g;
+            }
+            return enemySpotBeacon;
+        }
+
+        function makeFighter(name, x, z, facing, elementKey) {
+            const el = ELEMENTS[elementKey] || ELEMENTS.fire;
+            const root = new THREE.Group();
+            root.position.set(x, 0, z);
+            root.rotation.y = facing;
+
+            const suitMat = new THREE.MeshStandardMaterial({ color: el.color, roughness: 0.4, metalness: 0.25 });
+            const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.65 });
+            const bootMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
+
+            const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.15, 0.52), suitMat);
+            torso.position.y = 1.38;
+            torso.castShadow = true;
+
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 2.18, 0);
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.56, 0.56), skinMat);
+            head.castShadow = true;
+            const visor = new THREE.Mesh(
+                new THREE.BoxGeometry(0.5, 0.16, 0.1),
+                new THREE.MeshBasicMaterial({ color: el.accent })
+            );
+            visor.position.set(0, 0.04, 0.26);
+            headGroup.add(head, visor);
+
+            const leftArm = new THREE.Group();
+            leftArm.position.set(-0.62, 1.85, 0);
+            const lArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.82, 0.28), suitMat);
+            lArmMesh.position.y = -0.35;
+            lArmMesh.castShadow = true;
+            leftArm.add(lArmMesh);
+
+            const rightArm = new THREE.Group();
+            rightArm.position.set(0.62, 1.85, 0);
+            const rArmMesh = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.82, 0.28), suitMat);
+            rArmMesh.position.y = -0.35;
+            rArmMesh.castShadow = true;
+            const weaponProp = new THREE.Mesh(
+                new THREE.BoxGeometry(0.14, 1.15, 0.14),
+                new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.85, roughness: 0.2 })
+            );
+            weaponProp.position.set(0, -0.68, 0.25);
+            weaponProp.visible = false;
+            rightArm.add(rArmMesh, weaponProp);
+
+            const leftLeg = new THREE.Group();
+            leftLeg.position.set(-0.24, 0.82, 0);
+            const lLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.82, 0.34), bootMat);
+            lLegMesh.position.y = -0.41;
+            lLegMesh.castShadow = true;
+            leftLeg.add(lLegMesh);
+
+            const rightLeg = new THREE.Group();
+            rightLeg.position.set(0.24, 0.82, 0);
+            const rLegMesh = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.82, 0.34), bootMat);
+            rLegMesh.position.y = -0.41;
+            rLegMesh.castShadow = true;
+            rightLeg.add(rLegMesh);
+
+            const healAura = new THREE.Mesh(
+                new THREE.RingGeometry(0.8, 1.15, 24),
+                new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide })
+            );
+            healAura.rotation.x = -Math.PI / 2;
+            healAura.position.y = 0.08;
+            healAura.visible = false;
+
+            root.add(torso, headGroup, leftArm, rightArm, leftLeg, rightLeg, healAura);
+            scene.add(root);
+
+            return {
+                name,
+                x,
+                y: 0,
+                z,
+                vx: 0,
+                vy: 0,
+                vz: 0,
+                facing,
+                hp: 200,
+                maxHp: 200,
+                alive: true,
+                grounded: true,
+                inBush: false,
+                inCar: null,
+                elementKey,
+                collectedWeaponIdx: null,
+                healKits: 0,
+                healingProgress: 0,
+                isHealing: false,
+                meleeAnimTimer: 0,
+                walkCycle: 0,
+                cooldowns: { power: 0, melee: 0 },
+                aiTimer: 0,
+                aiStrafeDir: 1,
+                mesh: root,
+                torso,
+                headGroup,
+                leftArm,
+                rightArm,
+                weaponProp,
+                leftLeg,
+                rightLeg,
+                healAura
+            };
+        }
+
+        function spawnBlast(x, y, z, color, count = 8) {
+            for (let i = 0; i < count; i++) {
+                const m = new THREE.Mesh(
+                    new THREE.SphereGeometry(0.18 + Math.random() * 0.16, 8, 8),
+                    new THREE.MeshBasicMaterial({ color })
+                );
+                m.position.set(x, y, z);
+                scene.add(m);
+                particles.push({
+                    mesh: m,
+                    vx: (Math.random() - 0.5) * 14,
+                    vy: 2 + Math.random() * 8,
+                    vz: (Math.random() - 0.5) * 14,
+                    life: 0.45 + Math.random() * 0.25
+                });
+            }
+        }
+
+        function toggleEnterExitCar(f) {
+            if (!f || !f.alive) return;
+            if (f.inCar) {
+                const car = f.inCar;
+                car.driver = null;
+                car.speed = 0;
+                f.inCar = null;
+                const side = Math.cos(car.rot) * (car.w * 0.5 + 1.4);
+                const sideZ = -Math.sin(car.rot) * (car.w * 0.5 + 1.4);
+                f.x = car.x + side;
+                f.z = car.z + sideZ;
+                f.y = 0;
+                showBanner(`${f.name} exited the car (${car.speedLimit} speed limit).`, 1.5);
+                return;
+            }
+
+            let nearest = null;
+            let bestDist = 6.5;
+            for (const c of cars) {
+                if (c.driver && c.driver !== f) continue;
+                const dist = Math.hypot(f.x - c.x, f.z - c.z);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    nearest = c;
+                }
+            }
+            if (nearest) {
+                f.inCar = nearest;
+                nearest.driver = f;
+                nearest.speed = 0;
+                f.facing = nearest.rot;
+                showBanner(`${f.name} entered Car [Speed Limit: ${nearest.speedLimit}]! Press C to exit.`, 2.0);
+            } else {
+                showBanner('Move closer to a car to get in.', 1.4);
+            }
+        }
+
+        function applyDamage(target, amount, attacker) {
+            if (!target || !target.alive || !gameState.active) return;
+            target.hp = Math.max(0, target.hp - amount);
+            spawnBlast(target.x, target.y + 1.4, target.z, 0xf43f5e, 10);
+
+            if (target.hp <= 0) {
+                target.alive = false;
+                target.mesh.rotation.x = -Math.PI / 2;
+                target.mesh.position.y = 0.35;
+                if (target.inCar) {
+                    target.inCar.driver = null;
+                    target.inCar.speed = 0;
+                    target.inCar = null;
+                }
+                const winner = target === p1 ? p2 : p1;
+                endMatch(winner);
+            }
+        }
+
+        function castPower(attacker) {
+            if (!attacker || !attacker.alive || !gameState.active) return;
+            if (attacker.cooldowns.power > 0) return;
+
+            const el = ELEMENTS[attacker.elementKey] || ELEMENTS.fire;
+            attacker.cooldowns.power = el.cooldown;
+
+            const dirX = Math.sin(attacker.facing);
+            const dirZ = Math.cos(attacker.facing);
+            const originX = attacker.x + dirX * 1.2;
+            const originY = attacker.y + 1.45;
+            const originZ = attacker.z + dirZ * 1.2;
+
+            const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(0.42, 12, 12),
+                new THREE.MeshStandardMaterial({
+                    color: el.color,
+                    emissive: el.accent,
+                    emissiveIntensity: 0.65,
+                    roughness: 0.2
+                })
+            );
+            mesh.position.set(originX, originY, originZ);
+            scene.add(mesh);
+            spawnBlast(originX, originY, originZ, el.accent, 6);
+
+            if (attacker !== p1 && p1 && p1.alive) {
+                enemySpotTimer = 4.5;
+                showBanner(`SPOT ALERT: ${attacker.name} used ${el.name} power against you!`, 2.2);
+            }
+
+            projectiles.push({
+                owner: attacker,
+                mesh,
+                x: originX,
+                y: originY,
+                z: originZ,
+                vx: dirX * el.speed,
+                vz: dirZ * el.speed,
+                damage: el.damage,
+                life: 2.2
+            });
+        }
+
+        function performMelee(attacker, target) {
+            if (!attacker || !attacker.alive || !gameState.active) return;
+            if (attacker.cooldowns.melee > 0) return;
+
+            const weapon = attacker.collectedWeaponIdx !== null
+                ? MELEE_WEAPONS[attacker.collectedWeaponIdx]
+                : { name: 'Fist Strike', damage: 99, range: 3.1 };
+
+            attacker.cooldowns.melee = 0.65;
+            attacker.meleeAnimTimer = 0.25;
+
+            if (target && target.alive) {
+                const dist = Math.hypot(target.x - attacker.x, target.z - attacker.z);
+                if (dist <= weapon.range + 0.8) {
+                    applyDamage(target, weapon.damage, attacker);
+                    showBanner(`${attacker.name} hit with ${weapon.name} (${weapon.damage} DMG)!`, 1.4);
+                }
+            }
+        }
+
+        function resolveObstacles(f) {
+            if (!f || !f.alive) return;
+
+            f.inBush = bushes.some(b => Math.hypot(f.x - b.x, f.z - b.z) < b.radius);
+
+            for (const h of houses) {
+                const hasActiveKitInHouse = healKits.some(k => !k.picked && Math.hypot(k.x - h.x, k.z - h.z) < 4.5);
+                if (hasActiveKitInHouse && (f === p1 || f === p2)) {
+                    continue;
+                }
+
+                const cos = Math.cos(-h.rotY);
+                const sin = Math.sin(-h.rotY);
+                const dx = f.x - h.x;
+                const dz = f.z - h.z;
+                const lx = dx * cos - dz * sin;
+                const lz = dx * sin + dz * cos;
+
+                const hw = h.w / 2;
+                const hd = h.d / 2;
+                const wt = h.wallT;
+
+                const insideInterior = Math.abs(lx) < hw - wt * 0.5 && Math.abs(lz) < hd - wt * 0.5;
+                if (insideInterior) {
+                    continue;
+                }
+
+                const outsideX = Math.abs(lx) > hw + 0.35;
+                const outsideZ = Math.abs(lz) > hd + 0.35;
+                if (outsideX || outsideZ) {
+                    continue;
+                }
+
+                let clampedX = lx;
+                let clampedZ = lz;
+                if (Math.abs(lx) > Math.abs(lz)) {
+                    clampedX = Math.sign(lx || 1) * (hw + 0.45);
+                } else {
+                    clampedZ = Math.sign(lz || 1) * (hd + 0.45);
+                }
+
+                const uCos = Math.cos(h.rotY);
+                const uSin = Math.sin(h.rotY);
+                f.x = h.x + (clampedX * uCos - clampedZ * uSin);
+                f.z = h.z + (clampedX * uSin + clampedZ * uCos);
+            }
+
+            for (const kit of healKits) {
+                if (kit.picked) continue;
+                if (Math.hypot(f.x - kit.x, f.z - kit.z) < 3.2) {
+                    kit.picked = true;
+                    kit.mesh.visible = false;
+                    f.healKits += 1;
+                    showBanner(`${f.name} collected a Medkit!`, 1.6);
+                }
+            }
+
+            for (const pickup of meleePickups) {
+                if (pickup.picked) continue;
+                if (Math.hypot(f.x - pickup.x, f.z - pickup.z) < 2.8) {
+                    if (f.collectedWeaponIdx === null) {
+                        pickup.picked = true;
+                        pickup.mesh.visible = false;
+                        f.collectedWeaponIdx = pickup.weaponIndex;
+                        const wObj = MELEE_WEAPONS[pickup.weaponIndex];
+                        if (f.weaponProp) {
+                            f.weaponProp.visible = true;
+                            f.weaponProp.material.color.setHex(wObj.color);
+                        }
+                        showBanner(`${f.name} picked up ${wObj.name} (${wObj.damage} DMG)!`, 2.0);
+                    }
+                }
+            }
+        }
+
+        // =========================================================================
+        // 5. INPUT CONTROLS & MENU FLOW
+        // =========================================================================
+        const keysDown = new Set();
+        let mouseDownLeft = false;
+
+        function isHealingHeldForP1() {
+            return (keysDown.has('KeyZ') && mouseDownLeft) || keysDown.has('KeyH');
+        }
+
+        function isHealingHeldForP2() {
+            return keysDown.has('KeyZ') && gameMode === 'pvp';
+        }
+
+        window.addEventListener('keydown', e => {
+            keysDown.add(e.code);
+            if (!gameState.active || !p1 || !p1.alive) return;
+
+            if (e.code === 'Space' && p1.grounded && !p1.inCar) {
+                p1.vy = 10.5;
+                p1.grounded = false;
+            } else if (e.code === 'KeyC') {
+                toggleEnterExitCar(p1);
+            } else if (e.code === 'KeyF') {
+                castPower(p1);
+            } else if (e.code === 'KeyV' || e.code === 'KeyB') {
+                performMelee(p1, p2);
+            }
+
+            if (gameMode === 'pvp' && p2 && p2.alive) {
+                if (e.code === 'KeyJ') {
+                    castPower(p2);
+                } else if (e.code === 'KeyK') {
+                    performMelee(p2, p1);
+                } else if (e.code === 'KeyL') {
+                    toggleEnterExitCar(p2);
+                }
+            }
+        });
+
+        window.addEventListener('keyup', e => {
+            keysDown.delete(e.code);
+        });
+
+        canvas.addEventListener('mousedown', e => {
+            if (e.button === 0) {
+                mouseDownLeft = true;
+                if (gameState.active && p1 && p1.alive && !keysDown.has('KeyZ')) {
+                    if (document.pointerLockElement !== canvas) {
+                        try { canvas.requestPointerLock(); } catch (_) {}
+                    }
+                    castPower(p1);
+                }
+            }
+        });
+
+        window.addEventListener('mouseup', e => {
+            if (e.button === 0) mouseDownLeft = false;
+        });
+
+        window.addEventListener('mousemove', e => {
+            if (!gameState.active || !p1 || !p1.alive || p1.inCar) return;
+            if (document.pointerLockElement === canvas) {
+                p1.facing -= e.movementX * 0.0028;
+            }
+        });
+
+        const keyInspectList = [
+            { key: 'W A S D', label: 'Move & Steer' },
+            { key: 'F / Click', label: 'Elemental Power' },
+            { key: 'V / B', label: 'Melee Strike (99–101)' },
+            { key: 'C', label: 'Enter / Exit Car' },
+            { key: 'Z + Hold', label: 'Use Medkit (10s)' },
+            { key: 'Space', label: 'Jump' }
+        ];
+
+        const keyPopBtn = document.getElementById('key-pop-btn');
+        const keyListPanel = document.getElementById('key-list-panel');
+        const keyInspectorButtons = document.getElementById('key-inspector-buttons');
+        const keyActionPopup = document.getElementById('key-action-popup');
+
+        keyInspectList.forEach(item => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'rounded-xl px-2.5 py-2 bg-slate-800/90 hover:bg-slate-700 border border-white/10 text-left font-bold text-sky-200';
+            b.textContent = item.key;
+            b.addEventListener('click', () => {
+                keyActionPopup.textContent = `${item.key} → ${item.label}`;
+                keyActionPopup.classList.remove('hidden');
+            });
+            keyInspectorButtons.appendChild(b);
+        });
+
+        keyPopBtn.addEventListener('click', () => {
+            keyListPanel.classList.toggle('hidden');
+        });
+
+        function renderElementOptions() {
+            const grid = document.getElementById('element-options-grid');
+            grid.innerHTML = '';
+            currentOfferedThree = rollThreeElements(ELEMENT_KEYS);
+
+            currentOfferedThree.forEach(elKey => {
+                const el = ELEMENTS[elKey];
+                const card = document.createElement('button');
+                card.type = 'button';
+                card.className = 'btn-glow rounded-2xl p-4 bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-left transition';
+                card.innerHTML = `
+                    <div class="text-base font-black text-white">${el.name}</div>
+                    <div class="text-[11px] font-bold text-amber-300 mt-0.5">DMG ${el.damage} • CD ${el.cooldown}s</div>
+                    <div class="text-xs text-slate-300 mt-1.5">${el.desc}</div>
+                `;
+                card.addEventListener('click', () => {
+                    selectedElement = elKey;
+                    document.getElementById('element-guard-msg').classList.add('hidden');
+                    openPracticeMenu();
+                });
+                grid.appendChild(card);
+            });
+        }
+
+        function selectMode(mode) {
+            gameMode = mode;
+            selectedElement = null;
+            document.getElementById('mode-buttons-wrap').classList.add('hidden');
+            document.getElementById('element-choice-section').classList.remove('hidden');
+            document.getElementById('element-guard-msg').classList.add('hidden');
+            document.getElementById('element-choice-title').textContent =
+                mode === 'ai' ? 'Pick 1 of 3 Elements (vs AI)' : 'Pick 1 of 3 Elements (Local Friend)';
+            renderElementOptions();
+        }
+
+        function openPracticeMenu() {
+            if (!gameMode || !selectedElement) {
+                document.getElementById('element-guard-msg').classList.remove('hidden');
+                return;
+            }
+            document.getElementById('menu-overlay').classList.add('hidden');
+            document.getElementById('practice-element-badge').textContent = ELEMENTS[selectedElement].name.toUpperCase();
+            document.getElementById('p2-practice-note').classList.toggle('hidden', gameMode !== 'pvp');
+            document.getElementById('practice-overlay').classList.remove('hidden');
+        }
+
+        document.getElementById('btn-play-ai').addEventListener('click', () => selectMode('ai'));
+        document.getElementById('btn-play-pvp').addEventListener('click', () => selectMode('pvp'));
+        document.getElementById('btn-reroll-elements').addEventListener('click', renderElementOptions);
+        document.getElementById('btn-practice-okay').addEventListener('click', () => {
+            if (!selectedElement) {
+                document.getElementById('element-guard-msg').classList.remove('hidden');
+                return;
+            }
+            document.getElementById('practice-overlay').classList.add('hidden');
+            startMatch();
+        });
+
+        // =========================================================================
+        // 6. MATCH LIFECYCLE & END MATCH
+        // =========================================================================
+        function clearMatchEntities() {
+            if (p1 && p1.mesh) scene.remove(p1.mesh);
+            if (p2 && p2.mesh) scene.remove(p2.mesh);
+            for (const pr of projectiles) scene.remove(pr.mesh);
+            projectiles.length = 0;
+            for (const pt of particles) scene.remove(pt.mesh);
+            particles.length = 0;
+
+            healKits.forEach(k => {
+                k.picked = false;
+                k.mesh.visible = true;
+            });
+            meleePickups.forEach(m => {
+                m.picked = false;
+                m.mesh.visible = true;
+            });
+            cars.forEach(c => {
+                c.driver = null;
+                c.speed = 0;
+            });
+        }
+
+        function startMatch() {
+            clearMatchEntities();
+
+            const oppCandidates = ELEMENT_KEYS.filter(k => k !== selectedElement);
+            const oppKey = oppCandidates[Math.floor(Math.random() * oppCandidates.length)];
+
+            const p1X = -42;
+            const p1Z = -22;
+            const p2X = 44;
+            const p2Z = 24;
+
+            p1 = makeFighter('P1', p1X, p1Z, Math.atan2(p2X - p1X, p2Z - p1Z), selectedElement);
+            p2 = makeFighter(gameMode === 'ai' ? 'AI' : 'P2', p2X, p2Z, Math.atan2(p1X - p2X, p1Z - p2Z), oppKey);
+
+            p1.mesh.visible = false;
+
+            enemySpotTimer = 0;
+            gameState.timer = 120;
+            gameState.finished = false;
+            gameState.active = true;
+
+            document.getElementById('hud').classList.remove('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+            document.getElementById('p1-name').textContent = `P1 • ${ELEMENTS[p1.elementKey].name.toUpperCase()}`;
+            document.getElementById('p2-name').textContent = `${p2.name} • ${ELEMENTS[p2.elementKey].name.toUpperCase()}`;
+
+            showBanner('Fight! Search houses for medkits, grab a melee weapon, or hop in a car!', 2.6);
+        }
+
+        function endMatch(winner) {
+            if (gameState.finished) return;
+            gameState.finished = true;
+            gameState.active = false;
+
+            if (document.pointerLockElement === canvas) {
+                try { document.exitPointerLock(); } catch (_) {}
+            }
+
+            const p1Won = winner === p1;
+            document.getElementById('gameover-title').textContent = p1Won ? 'VICTORY!' : `${winner ? winner.name : 'OPPONENT'} WINS!`;
+            document.getElementById('gameover-subtitle').textContent =
+                'Choose 1 of 3 non-repeating elements for your next match (repeats once all elements are used).';
+
+            const postGrid = document.getElementById('postmatch-elements-grid');
+            postGrid.innerHTML = '';
+            const nextThree = drawNonRepeatingThreeElements();
+
+            nextThree.forEach(elKey => {
+                const el = ELEMENTS[elKey];
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn-glow rounded-2xl p-3.5 bg-slate-900/85 hover:bg-slate-800 border border-white/15 text-left';
+                btn.innerHTML = `
+                    <div class="text-sm font-black text-white">${el.name}</div>
+                    <div class="text-[11px] text-amber-300 font-bold mt-0.5">DMG ${el.damage} • CD ${el.cooldown}s</div>
+                    <div class="text-[11px] text-slate-300 mt-1">${el.desc}</div>
+                `;
+                btn.addEventListener('click', () => {
+                    selectedElement = elKey;
+                    document.getElementById('gameover-overlay').classList.add('hidden');
+                    openPracticeMenu();
+                });
+                postGrid.appendChild(btn);
+            });
+
+            document.getElementById('gameover-overlay').classList.remove('hidden');
+        }
+
+        document.getElementById('btn-play-again').addEventListener('click', () => {
+            if (!selectedElement) return;
+            startMatch();
+        });
+
+        document.getElementById('btn-main-menu').addEventListener('click', () => {
+            gameState.active = false;
+            gameState.finished = false;
+            document.getElementById('hud').classList.add('hidden');
+            document.getElementById('gameover-overlay').classList.add('hidden');
+            document.getElementById('practice-overlay').classList.add('hidden');
+            document.getElementById('element-choice-section').classList.add('hidden');
+            document.getElementById('mode-buttons-wrap').classList.remove('hidden');
+            document.getElementById('menu-overlay').classList.remove('hidden');
+        });
+
+        // =========================================================================
+        // 7. MOVEMENT, AI, PROJECTILES & ANIMATION LOOP
+        // =========================================================================
+        function updateFighter(f, dt) {
+            if (!f || !f.alive) return;
+
+            if (f.inCar) {
+                const car = f.inCar;
+                const maxWorldSpeed = car.speedLimit * 0.36;
+                if (f === p1) {
+                    if (keysDown.has('KeyA')) car.rot += 1.85 * dt;
+                    if (keysDown.has('KeyD')) car.rot -= 1.85 * dt;
+                    if (keysDown.has('KeyW')) car.speed = Math.min(maxWorldSpeed, car.speed + 26 * dt);
+                    else if (keysDown.has('KeyS')) car.speed = Math.max(-maxWorldSpeed * 0.5, car.speed - 22 * dt);
+                    else car.speed *= 0.94;
+                } else if (f === p2 && gameMode === 'pvp') {
+                    if (keysDown.has('ArrowLeft')) car.rot += 1.85 * dt;
+                    if (keysDown.has('ArrowRight')) car.rot -= 1.85 * dt;
+                    if (keysDown.has('ArrowDown')) car.speed = Math.min(maxWorldSpeed, car.speed + 26 * dt);
+                    else if (keysDown.has('ArrowUp')) car.speed = Math.max(-maxWorldSpeed * 0.5, car.speed - 22 * dt);
+                    else car.speed *= 0.94;
+                }
+
+                car.x += Math.sin(car.rot) * car.speed * dt;
+                car.z += Math.cos(car.rot) * car.speed * dt;
+                const cDist = Math.hypot(car.x, car.z);
+                if (cDist > ARENA_RADIUS - 20) {
+                    const s = (ARENA_RADIUS - 20) / cDist;
+                    car.x *= s;
+                    car.z *= s;
+                    car.speed = 0;
+                }
+
+                car.group.position.set(car.x, 0, car.z);
+                car.group.rotation.y = car.rot;
+                if (car.wheels) {
+                    car.wheels.forEach(w => { w.rotation.x += car.speed * dt * 2.2; });
+                }
+
+                f.x = car.x;
+                f.z = car.z;
+                f.y = 0.55;
+                f.vx = Math.sin(car.rot) * car.speed;
+                f.vz = Math.cos(car.rot) * car.speed;
+                f.facing = car.rot;
+                f.mesh.position.set(f.x, f.y, f.z);
+                f.mesh.rotation.y = f.facing;
+                return;
+            }
+
+            Object.keys(f.cooldowns).forEach(k => {
+                f.cooldowns[k] = Math.max(0, f.cooldowns[k] - dt);
+            });
+
+            if (f === p1) {
+                if (keysDown.has('KeyA')) p1.facing += 2.35 * dt;
+                if (keysDown.has('KeyD')) p1.facing -= 2.35 * dt;
+
+                if (keysDown.has('KeyW')) {
+                    const spd = p1.inBush ? 5.2 : 11.5;
+                    p1.vx = Math.sin(p1.facing) * spd;
+                    p1.vz = Math.cos(p1.facing) * spd;
+                } else if (keysDown.has('KeyS')) {
+                    const spd = p1.inBush ? 4.2 : 8.5;
+                    p1.vx = -Math.sin(p1.facing) * spd;
+                    p1.vz = -Math.cos(p1.facing) * spd;
+                } else {
+                    p1.vx *= 0.72;
+                    p1.vz *= 0.72;
+                }
+            } else if (f === p2 && gameMode === 'pvp') {
+                if (keysDown.has('ArrowLeft')) p2.facing += 2.35 * dt;
+                if (keysDown.has('ArrowRight')) p2.facing -= 2.35 * dt;
+
+                if (keysDown.has('ArrowUp')) {
+                    const spd = p2.inBush ? 5.2 : 11.5;
+                    p2.vx = Math.sin(p2.facing) * spd;
+                    p2.vz = Math.cos(p2.facing) * spd;
+                } else if (keysDown.has('ArrowDown')) {
+                    const spd = p2.inBush ? 4.2 : 8.5;
+                    p2.vx = -Math.sin(p2.facing) * spd;
+                    p2.vz = -Math.cos(p2.facing) * spd;
+                } else {
+                    p2.vx *= 0.72;
+                    p2.vz *= 0.72;
+                }
+            } else if (f === p2 && gameMode === 'ai' && p1 && p1.alive) {
+                f.aiTimer -= dt;
+                if (f.aiTimer <= 0) {
+                    f.aiTimer = 0.65 + Math.random() * 0.75;
+                    f.aiStrafeDir = Math.random() < 0.5 ? -1 : 1;
+                }
+                const toP1X = p1.x - f.x;
+                const toP1Z = p1.z - f.z;
+                const dist = Math.hypot(toP1X, toP1Z);
+                const desiredFacing = Math.atan2(toP1X, toP1Z);
+                f.facing = desiredFacing;
+
+                const moveSpd = dist > 26 ? 9.5 : 6.2;
+                const strafeX = Math.cos(desiredFacing) * f.aiStrafeDir * 4.2;
+                const strafeZ = -Math.sin(desiredFacing) * f.aiStrafeDir * 4.2;
+                f.vx = Math.sin(desiredFacing) * moveSpd + strafeX;
+                f.vz = Math.cos(desiredFacing) * moveSpd + strafeZ;
+
+                if (dist < 140 && f.cooldowns.power <= 0) {
+                    castPower(f);
+                }
+                if (dist < 4.0 && f.cooldowns.melee <= 0) {
+                    performMelee(f, p1);
+                }
+            }
+
+            const wantsHeal = (f === p1 && isHealingHeldForP1()) || (f === p2 && isHealingHeldForP2());
+            if (wantsHeal && f.healKits > 0 && f.hp < f.maxHp) {
+                f.isHealing = true;
+                f.healingProgress += dt;
+                f.healAura.visible = true;
+                f.healAura.rotation.z += dt * 4;
+                if (f.healingProgress >= HEAL_HOLD_REQUIRED) {
+                    f.healingProgress = 0;
+                    f.healKits -= 1;
+                    f.hp = Math.min(f.maxHp, f.hp + 45);
+                    f.isHealing = false;
+                    f.healAura.visible = false;
+                    spawnBlast(f.x, f.y + 1.2, f.z, 0x10b981, 14);
+                    showBanner(`${f.name} restored 45 HP using a Medkit!`, 1.8);
+                }
+            } else {
+                f.isHealing = false;
+                f.healingProgress = Math.max(0, f.healingProgress - dt * 2);
+                f.healAura.visible = false;
+            }
+
+            f.x += f.vx * dt;
+            f.z += f.vz * dt;
+
+            if (!f.grounded || f.vy !== 0) {
+                f.vy -= 26 * dt;
+                f.y += f.vy * dt;
+                if (f.y <= 0) {
+                    f.y = 0;
+                    f.vy = 0;
+                    f.grounded = true;
+                }
+            }
+
+            const rDist = Math.hypot(f.x, f.z);
+            if (rDist > ARENA_RADIUS - 25) {
+                const s = (ARENA_RADIUS - 25) / rDist;
+                f.x *= s;
+                f.z *= s;
+            }
+
+            resolveObstacles(f);
+
+            const speedMag = Math.hypot(f.vx, f.vz);
+            if (speedMag > 0.4) {
+                f.walkCycle += speedMag * dt * 0.9;
+            } else {
+                f.walkCycle *= 0.85;
+            }
+
+            const swing = Math.sin(f.walkCycle) * 0.65;
+            f.leftLeg.rotation.x = swing;
+            f.rightLeg.rotation.x = -swing;
+            f.leftArm.rotation.x = -swing * 0.7;
+
+            if (f.meleeAnimTimer > 0) {
+                f.meleeAnimTimer = Math.max(0, f.meleeAnimTimer - dt);
+                f.rightArm.rotation.x = -1.65;
+            } else {
+                f.rightArm.rotation.x = swing * 0.7;
+            }
+
+            f.mesh.position.set(f.x, f.y, f.z);
+            f.mesh.rotation.y = f.facing;
+        }
+
+        function updateHudAndMap(dt) {
+            if (!p1 || !p2) return;
+
+            document.getElementById('p1-hp-text').textContent = `${Math.ceil(p1.hp)} / ${p1.maxHp}`;
+            document.getElementById('p1-hp-bar').style.width = `${(p1.hp / p1.maxHp) * 100}%`;
+            document.getElementById('p1-heal-label').textContent = `Kits: ${p1.healKits}`;
+            document.getElementById('p1-cd-label').textContent =
+                p1.cooldowns.power > 0 ? `Power: ${p1.cooldowns.power.toFixed(1)}s` : 'Power: Ready';
+
+            const wObj = p1.collectedWeaponIdx !== null ? MELEE_WEAPONS[p1.collectedWeaponIdx] : null;
+            document.getElementById('p1-weapon-label').textContent = `Melee: ${wObj ? wObj.name : 'None'}`;
+
+            document.getElementById('p2-hp-text').textContent = `${Math.ceil(p2.hp)} / ${p2.maxHp}`;
+            document.getElementById('p2-hp-bar').style.width = `${(p2.hp / p2.maxHp) * 100}%`;
+            document.getElementById('p2-heal-label').textContent = `Kits: ${p2.healKits}`;
+
+            const distToP2 = Math.hypot(p2.x - p1.x, p2.z - p1.z);
+            document.getElementById('p2-dist-label').textContent = `Dist: ${Math.round(distToP2)}m`;
+
+            document.getElementById('round-timer').textContent = String(Math.ceil(gameState.timer));
+            const kitsLeft = healKits.filter(k => !k.picked).length;
+            document.getElementById('kits-left-label').textContent = `${kitsLeft} Kits in Houses`;
+            document.getElementById('arena-scale-label').textContent = `Zone: ${(ARENA_RADIUS / 1000).toFixed(0)} km`;
+
+            const speedBadge = document.getElementById('map-speed-badge');
+            speedBadge.textContent = p1.inCar ? `Car (${p1.inCar.speedLimit})` : 'On Foot';
+
+            const healWrap = document.getElementById('heal-progress-wrap');
+            if (p1.isHealing || p1.healingProgress > 0.05) {
+                healWrap.classList.remove('hidden');
+                document.getElementById('heal-progress-text').textContent =
+                    `Healing... ${p1.healingProgress.toFixed(1)}s / ${HEAL_HOLD_REQUIRED.toFixed(1)}s`;
+                document.getElementById('heal-progress-bar').style.width =
+                    `${Math.min(100, (p1.healingProgress / HEAL_HOLD_REQUIRED) * 100)}%`;
+            } else {
+                healWrap.classList.add('hidden');
+            }
+
+            const spotLabel = document.getElementById('p2-spot-label');
+            const beacon = getEnemySpotBeacon();
+            if (enemySpotTimer > 0 && p2 && p2.alive) {
+                enemySpotTimer = Math.max(0, enemySpotTimer - dt);
+                spotLabel.textContent = `SPOTTED (${enemySpotTimer.toFixed(1)}s)`;
+                beacon.visible = true;
+                beacon.position.set(p2.x, p2.y, p2.z);
+                beacon.rotation.y += dt * 4;
+            } else {
+                spotLabel.textContent = '';
+                beacon.visible = false;
+            }
+
+            const mapCanvas = document.getElementById('arena-map-canvas');
+            if (mapCanvas) {
+                const mctx = mapCanvas.getContext('2d');
+                const mw = mapCanvas.width;
+                const mh = mapCanvas.height;
+                const cxMap = mw / 2;
+                const cyMap = mh / 2;
+                const radMap = mw * 0.45;
+                const scale = radMap / ARENA_RADIUS;
+
+                mctx.clearRect(0, 0, mw, mh);
+                mctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+                mctx.lineWidth = 1.5;
+                mctx.beginPath();
+                mctx.arc(cxMap, cyMap, radMap, 0, Math.PI * 2);
+                mctx.stroke();
+
+                mctx.fillStyle = 'rgba(226, 232, 240, 0.55)';
+                for (const h of houses) {
+                    const mx = cxMap + h.x * scale;
+                    const my = cyMap + h.z * scale;
+                    mctx.fillRect(mx - 1.2, my - 1.2, 2.4, 2.4);
+                }
+
+                mctx.fillStyle = '#38bdf8';
+                for (const c of cars) {
+                    const mx = cxMap + c.x * scale;
+                    const my = cyMap + c.z * scale;
+                    mctx.fillRect(mx - 1, my - 1, 2, 2);
+                }
+
+                mctx.fillStyle = '#10b981';
+                for (const k of healKits) {
+                    if (!k.picked) {
+                        const mx = cxMap + k.x * scale;
+                        const my = cyMap + k.z * scale;
+                        mctx.beginPath();
+                        mctx.arc(mx, my, 2.3, 0, Math.PI * 2);
+                        mctx.fill();
+                    }
+                }
+
+                if (p2 && p2.alive) {
+                    const ex = cxMap + p2.x * scale;
+                    const ey = cyMap + p2.z * scale;
+                    mctx.fillStyle = enemySpotTimer > 0 ? '#facc15' : '#ef4444';
+                    mctx.beginPath();
+                    mctx.arc(ex, ey, enemySpotTimer > 0 ? 4.2 : 3.2, 0, Math.PI * 2);
+                    mctx.fill();
+                }
+
+                const px = cxMap + p1.x * scale;
+                const py = cyMap + p1.z * scale;
+                mctx.fillStyle = '#38bdf8';
+                mctx.beginPath();
+                mctx.arc(px, py, 4.2, 0, Math.PI * 2);
+                mctx.fill();
+                mctx.strokeStyle = '#ffffff';
+                mctx.lineWidth = 1.4;
+                mctx.beginPath();
+                mctx.arc(px, py, 6.2, 0, Math.PI * 2);
+                mctx.stroke();
+            }
+        }
+
+        let lastTime = performance.now();
+
+        function animate(now) {
+            requestAnimationFrame(animate);
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            if (gameState.active && p1 && p2) {
+                gameState.timer = Math.max(0, gameState.timer - dt);
+                if (gameState.timer <= 0) {
+                    const winner = p1.hp >= p2.hp ? p1 : p2;
+                    endMatch(winner);
+                }
+
+                updateFighter(p1, dt);
+                updateFighter(p2, dt);
+
+                for (let i = projectiles.length - 1; i >= 0; i--) {
+                    const pr = projectiles[i];
+                    pr.life -= dt;
+                    pr.x += pr.vx * dt;
+                    pr.z += pr.vz * dt;
+                    pr.mesh.position.set(pr.x, pr.y, pr.z);
+
+                    const target = pr.owner === p1 ? p2 : p1;
+                    if (target && target.alive && Math.hypot(pr.x - target.x, pr.z - target.z) < 1.35) {
+                        applyDamage(target, pr.damage, pr.owner);
+                        scene.remove(pr.mesh);
+                        projectiles.splice(i, 1);
+                        continue;
+                    }
+
+                    if (pr.life <= 0) {
+                        scene.remove(pr.mesh);
+                        projectiles.splice(i, 1);
+                    }
+                }
+
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const pt = particles[i];
+                    pt.life -= dt;
+                    pt.vy -= 18 * dt;
+                    pt.mesh.position.x += pt.vx * dt;
+                    pt.mesh.position.y = Math.max(0.1, pt.mesh.position.y + pt.vy * dt);
+                    pt.mesh.position.z += pt.vz * dt;
+                    if (pt.life <= 0) {
+                        scene.remove(pt.mesh);
+                        particles.splice(i, 1);
+                    }
+                }
+
+                const eyeHeight = p1.inCar ? 1.85 : 1.72;
+                camera.position.set(p1.x, p1.y + eyeHeight, p1.z);
+                const lookDist = 18;
+                const lookTargetX = p1.x + Math.sin(p1.facing) * lookDist;
+                const lookTargetY = p1.y + eyeHeight - 2.2;
+                const lookTargetZ = p1.z + Math.cos(p1.facing) * lookDist;
+                camera.lookAt(lookTargetX, lookTargetY, lookTargetZ);
+
+                dirLight.position.set(p1.x + 140, 260, p1.z + 110);
+                dirLight.target.position.set(p1.x, 0, p1.z);
+                dirLight.target.updateMatrixWorld();
+
+                updateHudAndMap(dt);
+            } else {
+                const t = now * 0.00018;
+                camera.position.set(Math.cos(t) * 65, 28, Math.sin(t) * 65);
+                camera.lookAt(0, 2, 0);
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        window.onload = function () {
+            requestAnimationFrame(animate);
+        };
+    </script>
+</body>
+</html>
